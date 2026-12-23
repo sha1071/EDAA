@@ -40,6 +40,14 @@ namespace edaa
             viewport game_viewport = {}; // last viewport set by the game
             bool has_viewport = false;
             bool jitter_applied = false; // our jittered viewport is currently bound
+            // Last jittered viewport we bound, and the game viewport it was made from.
+            // Other D3D11 layers (3DMigoto CustomShaders: ED Atmospheres, EDHM) save the
+            // bound viewport, set their own, then restore the saved one: that restore
+            // would hand our jittered viewport back to us as the game's, and the jitter
+            // would then be added again on top of it at every such restore.
+            viewport jittered_viewport = {};
+            viewport jitter_base = {};
+            bool has_jittered = false;
             bool resolve_ps = false; // bound pixel shader is the game's first bloom downsample
             bool hud_ps = false; // bound pixel shader is the cockpit HUD/hologram shader
             bool map_ps = false; // bound pixel shader belongs to the system map
@@ -553,7 +561,19 @@ namespace edaa
                 return;
             }
 
-            ctx->game_viewport = viewports[0];
+            const viewport& v = viewports[0];
+
+            if (ctx->has_jittered && v.x == ctx->jittered_viewport.x && v.y == ctx->jittered_viewport.y &&
+                v.width == ctx->jittered_viewport.width && v.height == ctx->jittered_viewport.height &&
+                v.min_depth == ctx->jittered_viewport.min_depth && v.max_depth == ctx->jittered_viewport.max_depth) {
+                // Our own jittered viewport restored by another layer: not a game viewport.
+                ctx->game_viewport = ctx->jitter_base;
+                ctx->has_viewport = true;
+                ctx->jitter_applied = true;
+                return;
+            }
+
+            ctx->game_viewport = v;
             ctx->has_viewport = true;
             ctx->jitter_applied = false; // the game's call replaced ours
         }
@@ -613,8 +633,11 @@ namespace edaa
             viewport vp = ctx->game_viewport;
 
             if (want) {
+                ctx->jitter_base = vp;
                 vp.x += jx;
                 vp.y += jy;
+                ctx->jittered_viewport = vp;
+                ctx->has_jittered = true;
             }
 
             // Calls through the API do not raise bind_viewports again.
