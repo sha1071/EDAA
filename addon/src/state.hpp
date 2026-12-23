@@ -116,6 +116,9 @@ namespace edaa
         uint32_t hdr_draws = 0; // draws into the HDR scene target
         bool exposure_downsample = false; // R11G11B10 draw at 1/4 render width
         bool scene_copy = false; // the game copied the HDR scene (refraction source, right before the HUD group)
+        uint64_t last_copy_dest = 0; // destination of the latest copy of the HDR scene (any layer)
+        uint64_t copy_dest_before_hud = 0; // the latest one when the first HUD draw came
+        bool hud_latched = false; // copy_dest_before_hud was taken
         bool hud_shader = false, bloom_shader = false;
         uint32_t gbuffer_binds = 0; // render target bindings that look like a G-buffer (4 targets + depth)
         uint32_t shadow_fixes = 0; // sun shadow mask draws given jittered constants
@@ -208,6 +211,10 @@ namespace edaa
         bool exposure_seen = false; // exposure downsample of the HDR scene drawn this frame
         uint64_t exposure_target = 0; // its render target
         bool scene_copied = false; // HDR scene copied this frame: next draw = resolve point
+        // Destination of the game's own scene copy, learned from the previous frames.
+        // 3DMigoto mods (ED Atmospheres) copy the HDR scene too, earlier in the frame:
+        // only a copy into this texture marks the resolve point.
+        uint64_t refraction_dest = 0;
         char status_text[192] = {}; // storage for a composed motion_status
         bool map_mode = false; // system/galaxy map on screen (decided from the previous frame)
         bool screenshot_mode = false; // high-resolution screenshot tiles being rendered (camera_tracker.cpp)
