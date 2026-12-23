@@ -679,6 +679,12 @@ namespace edaa
                 }
 
                 s.current.hud_shader |= ctx->hud_ps;
+
+                // The game's scene copy is the last one before the cockpit HUD group.
+                if (ctx->hud_ps && !s.current.hud_latched) {
+                    s.current.hud_latched = true;
+                    s.current.copy_dest_before_hud = s.current.last_copy_dest;
+                }
                 s.current.bloom_shader |= ctx->resolve_ps;
 
                 if (ctx->rt0 != 0 && ctx->rt0 == s.scene_color) {
@@ -739,7 +745,7 @@ namespace edaa
 
         // The game copies the HDR scene once per frame, after the world and
         // before the HUD group (refraction source): the resolve point marker.
-        void note_scene_copy(command_list* cmd_list, resource source)
+        void note_scene_copy(command_list* cmd_list, resource source, resource dest)
         {
             if (context_of(cmd_list) == nullptr) {
                 return; // not a game context (XeSS bridge)
@@ -752,6 +758,13 @@ namespace edaa
                 return;
             }
 
+            s.current.last_copy_dest = dest.handle;
+
+            // Not the game's copy (another layer copying the scene mid-frame): no marker.
+            if (s.refraction_dest != 0 && dest.handle != s.refraction_dest) {
+                return;
+            }
+
             s.current.scene_copy = true;
 
             if (!s.resolved_this_frame) {
@@ -760,17 +773,17 @@ namespace edaa
         }
 
 
-        bool on_copy_resource(command_list* cmd_list, resource source, resource)
+        bool on_copy_resource(command_list* cmd_list, resource source, resource dest)
         {
-            note_scene_copy(cmd_list, source);
+            note_scene_copy(cmd_list, source, dest);
             return false;
         }
 
 
-        bool on_copy_texture_region(command_list* cmd_list, resource source, uint32_t, const subresource_box*, resource, uint32_t, const subresource_box*,
+        bool on_copy_texture_region(command_list* cmd_list, resource source, uint32_t, const subresource_box*, resource dest, uint32_t, const subresource_box*,
             filter_mode)
         {
-            note_scene_copy(cmd_list, source);
+            note_scene_copy(cmd_list, source, dest);
             return false;
         }
 
@@ -1108,6 +1121,16 @@ namespace edaa
         s.hud_snapshot_stale = false;
         s.depth_candidate = s.color_candidate = 0;
         s.candidate_w = s.candidate_h = 0;
+
+        // Learn which copy is the game's: the last one before the HUD, else (on foot,
+        // no HUD) the last one of the frame. Kept when the frame had no copy.
+        {
+            const uint64_t learned = s.current.hud_latched ? s.current.copy_dest_before_hud : s.current.last_copy_dest;
+
+            if (learned != 0) {
+                s.refraction_dest = learned;
+            }
+        }
 
         s.last = s.current;
         s.current = {};
